@@ -5,6 +5,9 @@
 	"package": "com.bloom.mixin.client",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
+		"SectionCompilerMixin",
+		"BlockModelLighterMixin",
+		"FluidRendererMixin",
 		"accessor.PostChainAccessor",
 		"accessor.PostPassAccessor"
 	],
