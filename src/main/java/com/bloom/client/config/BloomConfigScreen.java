@@ -294,7 +294,7 @@ public final class BloomConfigScreen {
 		}
 
 		// Per-block source strength is baked into chunk mesh data; refresh sections after config changes.
-		minecraft.levelRenderer.allChanged();
+		minecraft.levelRenderer.resetLevelRenderData();
 	}
 
 	private static List<BlockEntry> bloom$getBlockEntries() {

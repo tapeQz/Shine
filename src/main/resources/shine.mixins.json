@@ -5,16 +5,6 @@
 	"package": "com.bloom.mixin.client",
 	"compatibilityLevel": "JAVA_21",
 	"client": [
-		"ChunkSectionsToRenderMixin",
-		"SectionCompilerMixin",
-		"ModelBlockRendererMixin",
-		"LiquidBlockRendererMixin",
-		"IndigoAbstractTerrainRenderContextMixin",
-		"sodium.SodiumBlockRendererMixin",
-		"sodium.SodiumChunkMeshBufferBuilderMixin",
-		"sodium.SodiumDefaultFluidRendererMixin",
-		"sodium.SodiumShaderLoaderMixin",
-		"sodium.SodiumShaderChunkRendererMixin",
 		"accessor.PostChainAccessor",
 		"accessor.PostPassAccessor"
 	],
