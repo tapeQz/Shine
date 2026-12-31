@@ -36,9 +36,7 @@ public abstract class SectionCompilerMixin {
 		BlockStateModel model,
 		long seed
 	) {
-		double strength = BloomSelection.getBlockSourceStrength(blockState);
-		BloomSelectionState.noteSectionStrength(blockPos, strength);
-		double previous = BloomSelectionState.pushBlockStrength(strength);
+		double previous = BloomSelectionState.pushBlockStrength(BloomSelection.getBlockSourceStrength(blockState));
 		try {
 			renderer.tesselateBlock(output, x, y, z, level, blockPos, blockState, model, seed);
 		} finally {
@@ -61,9 +59,7 @@ public abstract class SectionCompilerMixin {
 		BlockState blockState,
 		FluidState fluidState
 	) {
-		double strength = BloomSelection.getFluidSourceStrength(fluidState);
-		BloomSelectionState.noteSectionStrength(blockPos, strength);
-		double previous = BloomSelectionState.pushFluidStrength(strength);
+		double previous = BloomSelectionState.pushFluidStrength(BloomSelection.getFluidSourceStrength(fluidState));
 		try {
 			renderer.tesselate(level, blockPos, output, blockState, fluidState);
 		} finally {

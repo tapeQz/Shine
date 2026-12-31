@@ -139,7 +139,6 @@ public final class BloomConfig {
 
 	public static final class Data {
 		public boolean enabled = true;
-		public boolean debugViewSource = false;
 		public double strength = 3.0;
 		public double threshold = 0.15;
 		public double radius = 400.0;
