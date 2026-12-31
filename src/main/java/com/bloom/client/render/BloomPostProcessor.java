@@ -37,6 +37,7 @@ public final class BloomPostProcessor {
 	private static final Identifier EXTRACT_SHADER_ID = Identifier.fromNamespaceAndPath(BloomMod.MOD_ID, "post/bloom_extract");
 	private static final Identifier DOWNSAMPLE_SHADER_ID = Identifier.fromNamespaceAndPath(BloomMod.MOD_ID, "post/bloom_downsample");
 	private static final Identifier COMPOSITE_SHADER_ID = Identifier.fromNamespaceAndPath(BloomMod.MOD_ID, "post/bloom_composite");
+	private static final Identifier SOURCE_DEBUG_SHADER_ID = Identifier.fromNamespaceAndPath(BloomMod.MOD_ID, "post/source_debug");
 	private static final Identifier SCREEN_QUAD_SHADER_ID = Identifier.withDefaultNamespace("core/screenquad");
 	private static final Identifier RUNTIME_CHAIN_ID = Identifier.fromNamespaceAndPath(BloomMod.MOD_ID, "runtime_bloom");
 	private static final Set<Identifier> EXTERNAL_TARGETS = Set.of(LevelTargetBundle.MAIN_TARGET_ID, BloomSourceRenderer.SOURCE_TARGET_ID);
@@ -67,6 +68,7 @@ public final class BloomPostProcessor {
 	private static String irisCompatibilityMessage;
 	private static boolean uniformsDirty = true;
 	private static PostChain runtimeChain;
+	private static PostChain debugChain;
 	private static int runtimeChainWidth = -1;
 	private static int runtimeChainHeight = -1;
 	private static int runtimeChainLevels = -1;
@@ -126,6 +128,13 @@ public final class BloomPostProcessor {
 		}
 
 		RenderTarget mainTarget = minecraft.gameRenderer.mainRenderTarget();
+		if (config.debugViewSource) {
+			PostChain debug = ensureDebugChain(mainTarget.width, mainTarget.height);
+			if (debug != null) {
+				processChain(debug, mainTarget, bloomSourceTarget);
+			}
+			return;
+		}
 		int baseLevels = getBaseLevels(config.blurPassCount);
 		int activeLevels = getActiveLevels(config.blurPassCount, config.radius);
 		PostChain chain = ensureRuntimeChain(mainTarget.width, mainTarget.height, activeLevels);
@@ -157,6 +166,35 @@ public final class BloomPostProcessor {
 			BloomSourceRenderer.reset();
 		}
 		return true;
+	}
+
+	private static PostChain ensureDebugChain(int mainWidth, int mainHeight) {
+		if (debugChain != null) {
+			return debugChain;
+		}
+
+		Minecraft minecraft = Minecraft.getInstance();
+		try {
+			PostChainConfig config = new PostChainConfig(
+				Map.of(),
+				List.of(
+					postPass(
+						SOURCE_DEBUG_SHADER_ID,
+						List.of(targetInput("Source", BloomSourceRenderer.SOURCE_TARGET_ID, false, true)),
+						LevelTargetBundle.MAIN_TARGET_ID,
+						Map.of()
+					)
+				)
+			);
+			debugChain = PostChain.load(config, minecraft.getTextureManager(), EXTERNAL_TARGETS, RUNTIME_CHAIN_ID.withSuffix("_debug"), PROJECTION, PROJECTION_BUFFER);
+			return debugChain;
+		} catch (ShaderManager.CompilationException e) {
+			if (!warnedChainLoadFailure) {
+				BloomMod.LOGGER.warn("Shine debug chain could not be built.", e);
+				warnedChainLoadFailure = true;
+			}
+			return null;
+		}
 	}
 
 	private static PostChain ensureRuntimeChain(int mainWidth, int mainHeight, int activeLevels) {
@@ -289,7 +327,7 @@ public final class BloomPostProcessor {
 		}
 
 		Minecraft minecraft = Minecraft.getInstance();
-		float farPlane = DEFAULT_FAR_PLANE;
+		float farPlane = minecraft.options.getEffectiveRenderDistance() * 16.0F;
 		float nearPlane = DEFAULT_NEAR_PLANE;
 		float threshold = (float) config.threshold;
 		float highlightClamp = (float) config.highlightClamp;
@@ -481,6 +519,10 @@ public final class BloomPostProcessor {
 		if (runtimeChain != null) {
 			runtimeChain.close();
 			runtimeChain = null;
+		}
+		if (debugChain != null) {
+			debugChain.close();
+			debugChain = null;
 		}
 		runtimeChainWidth = -1;
 		runtimeChainHeight = -1;

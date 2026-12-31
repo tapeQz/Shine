@@ -40,13 +40,17 @@ public final class BloomSourceRenderer {
 	private static final Identifier BLOOM_TERRAIN_SHADER_ID = Identifier.fromNamespaceAndPath(BloomMod.MOD_ID, "core/bloom_terrain_source");
 	private static final Identifier BLOOM_TERRAIN_SOLID_PIPELINE_ID = Identifier.fromNamespaceAndPath(BloomMod.MOD_ID, "pipeline/bloom_terrain_solid");
 	private static final Identifier BLOOM_TERRAIN_CUTOUT_PIPELINE_ID = Identifier.fromNamespaceAndPath(BloomMod.MOD_ID, "pipeline/bloom_terrain_cutout");
+	private static final Identifier BLOOM_TERRAIN_TRANSLUCENT_PIPELINE_ID = Identifier.fromNamespaceAndPath(BloomMod.MOD_ID, "pipeline/bloom_terrain_translucent");
 	private static final float INTERNAL_POST_SCALE = 0.5f;
 	private static final int DYNAMIC_TRANSFORMS_BLOCK_SIZE = 208;
-	private static final RenderPipeline BLOOM_TERRAIN_SOLID_PIPELINE = buildTerrainSourcePipeline(BLOOM_TERRAIN_SOLID_PIPELINE_ID, false);
-	private static final RenderPipeline BLOOM_TERRAIN_CUTOUT_PIPELINE = buildTerrainSourcePipeline(BLOOM_TERRAIN_CUTOUT_PIPELINE_ID, true);
+	private static final RenderPipeline BLOOM_TERRAIN_SOLID_PIPELINE = buildTerrainSourcePipeline(BLOOM_TERRAIN_SOLID_PIPELINE_ID, false, false);
+	private static final RenderPipeline BLOOM_TERRAIN_CUTOUT_PIPELINE = buildTerrainSourcePipeline(BLOOM_TERRAIN_CUTOUT_PIPELINE_ID, true, false);
+	private static final RenderPipeline BLOOM_TERRAIN_TRANSLUCENT_PIPELINE = buildTerrainSourcePipeline(BLOOM_TERRAIN_TRANSLUCENT_PIPELINE_ID, true, true);
 
 	private static GpuTexture bloomAttachmentTexture;
 	private static GpuTextureView bloomAttachmentView;
+	private static GpuTexture bloomDepthTexture;
+	private static GpuTextureView bloomDepthView;
 	private static AttachedBloomRenderTarget sourceTarget;
 	private static boolean preparedThisFrame;
 
@@ -61,6 +65,14 @@ public final class BloomSourceRenderer {
 		if (bloomAttachmentTexture != null) {
 			bloomAttachmentTexture.close();
 			bloomAttachmentTexture = null;
+		}
+		if (bloomDepthView != null) {
+			bloomDepthView.close();
+			bloomDepthView = null;
+		}
+		if (bloomDepthTexture != null) {
+			bloomDepthTexture.close();
+			bloomDepthTexture = null;
 		}
 		sourceTarget = null;
 		preparedThisFrame = false;
@@ -100,7 +112,7 @@ public final class BloomSourceRenderer {
 
 		Minecraft minecraft = Minecraft.getInstance();
 		RenderTarget mainTarget = minecraft.gameRenderer.mainRenderTarget();
-		GpuTextureView depthView = mainTarget.getDepthTextureView();
+		GpuTextureView depthView = bloomDepthView;
 		if (depthView == null) {
 			return;
 		}
@@ -111,6 +123,7 @@ public final class BloomSourceRenderer {
 		RenderPassLayout layout = RenderPassLayout.simple("shine_bloom_source", GpuFormat.RGBA8_UNORM, GpuFormat.D32_FLOAT);
 		CompiledRenderPipeline solidPipeline = RenderSystem.getCompiledPipeline(BLOOM_TERRAIN_SOLID_PIPELINE, layout.subpass(0));
 		CompiledRenderPipeline cutoutPipeline = RenderSystem.getCompiledPipeline(BLOOM_TERRAIN_CUTOUT_PIPELINE, layout.subpass(0));
+		CompiledRenderPipeline translucentPipeline = RenderSystem.getCompiledPipeline(BLOOM_TERRAIN_TRANSLUCENT_PIPELINE, layout.subpass(0));
 
 		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
 		try (
@@ -157,6 +170,9 @@ public final class BloomSourceRenderer {
 					if (!(mesh instanceof CompiledSectionMesh)) {
 						continue;
 					}
+					if (com.bloom.client.selection.BloomSelectionState.getSectionMaxStrength(section.getSectionNode()) <= 1.0E-4) {
+						continue;
+					}
 
 					data.position(i * DYNAMIC_TRANSFORMS_BLOCK_SIZE);
 					com.mojang.blaze3d.buffers.Std140Builder builder = com.mojang.blaze3d.buffers.Std140Builder.intoBuffer(data);
@@ -167,7 +183,7 @@ public final class BloomSourceRenderer {
 					builder.putVec3(origin.getX() - (float) camera.x, origin.getY() - (float) camera.y, origin.getZ() - (float) camera.z);
 					builder.putInt(0);
 
-					for (ChunkSectionLayer layer : new ChunkSectionLayer[] { ChunkSectionLayer.SOLID, ChunkSectionLayer.CUTOUT }) {
+					for (ChunkSectionLayer layer : new ChunkSectionLayer[] { ChunkSectionLayer.SOLID, ChunkSectionLayer.CUTOUT, ChunkSectionLayer.TRANSLUCENT }) {
 						SectionMesh.SectionDraw draw = mesh.getSectionDraw(layer);
 						if (draw == null) {
 							continue;
@@ -177,7 +193,9 @@ public final class BloomSourceRenderer {
 							continue;
 						}
 
-						renderPass.setPipeline(layer == ChunkSectionLayer.SOLID ? solidPipeline : cutoutPipeline);
+						renderPass.setPipeline(
+							layer == ChunkSectionLayer.SOLID ? solidPipeline : layer == ChunkSectionLayer.CUTOUT ? cutoutPipeline : translucentPipeline
+						);
 						renderPass.setVertexBuffer(
 							0,
 							slice.vertexBuffer().slice(slice.vertexBufferOffset(), slice.vertexBuffer().size() - slice.vertexBufferOffset())
@@ -207,7 +225,9 @@ public final class BloomSourceRenderer {
 	}
 
 	private static boolean ensureAttachment(int width, int height) {
-		if (bloomAttachmentTexture != null && bloomAttachmentTexture.getWidth(0) == width && bloomAttachmentTexture.getHeight(0) == height) {
+		int scaledWidth = getScaledDimension(width);
+		int scaledHeight = getScaledDimension(height);
+		if (bloomAttachmentTexture != null && bloomAttachmentTexture.getWidth(0) == scaledWidth && bloomAttachmentTexture.getHeight(0) == scaledHeight) {
 			return true;
 		}
 
@@ -219,17 +239,35 @@ public final class BloomSourceRenderer {
 			bloomAttachmentTexture.close();
 			bloomAttachmentTexture = null;
 		}
+		if (bloomDepthView != null) {
+			bloomDepthView.close();
+			bloomDepthView = null;
+		}
+		if (bloomDepthTexture != null) {
+			bloomDepthTexture.close();
+			bloomDepthTexture = null;
+		}
 
 		bloomAttachmentTexture = RenderSystem.getDevice().createTexture(
 			() -> "Shine bloom attachment",
 			GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING,
 			GpuFormat.RGBA8_UNORM,
-			width,
-			height,
+			scaledWidth,
+			scaledHeight,
 			1,
 			1
 		);
 		bloomAttachmentView = RenderSystem.getDevice().createTextureView(bloomAttachmentTexture);
+		bloomDepthTexture = RenderSystem.getDevice().createTexture(
+			() -> "Shine bloom depth",
+			GpuTexture.USAGE_RENDER_ATTACHMENT,
+			GpuFormat.D32_FLOAT,
+			scaledWidth,
+			scaledHeight,
+			1,
+			1
+		);
+		bloomDepthView = RenderSystem.getDevice().createTextureView(bloomDepthTexture);
 		return true;
 	}
 
@@ -246,7 +284,7 @@ public final class BloomSourceRenderer {
 		return Math.max(1, Math.round(size * INTERNAL_POST_SCALE));
 	}
 
-	private static RenderPipeline buildTerrainSourcePipeline(Identifier location, boolean cutout) {
+	private static RenderPipeline buildTerrainSourcePipeline(Identifier location, boolean cutout, boolean translucent) {
 		RenderPipeline.Builder builder = RenderPipeline.builder()
 			.withLocation(location)
 			.withVertexShader(BLOOM_TERRAIN_SHADER_ID)
@@ -259,7 +297,9 @@ public final class BloomSourceRenderer {
 			.withVertexBinding(0, DefaultVertexFormat.BLOCK)
 			.withPrimitiveTopology(PrimitiveTopology.QUADS)
 			.withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
-			.withColorTargetState(ColorTargetState.DEFAULT);
+			.withColorTargetState(
+				translucent ? new ColorTargetState(java.util.Optional.of(com.mojang.renderpearl.api.pipeline.BlendFunction.TRANSLUCENT), ColorTargetState.WRITE_COLOR) : ColorTargetState.DEFAULT
+			);
 		if (cutout) {
 			builder.withShaderDefine("ALPHA_CUTOUT", 0.5F);
 		}
@@ -272,8 +312,8 @@ public final class BloomSourceRenderer {
 		}
 
 		private void setAttachment(RenderTarget mainTarget, GpuTexture texture, GpuTextureView textureView) {
-			this.width = mainTarget.width;
-			this.height = mainTarget.height;
+			this.width = getScaledDimension(mainTarget.width);
+			this.height = getScaledDimension(mainTarget.height);
 			this.colorTexture = texture;
 			this.colorTextureView = textureView;
 			this.depthTexture = null;
