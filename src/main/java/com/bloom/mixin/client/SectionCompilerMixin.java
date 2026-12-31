@@ -2,14 +2,13 @@ package com.bloom.mixin.client;
 
 import com.bloom.client.selection.BloomSelection;
 import com.bloom.client.selection.BloomSelectionState;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexConsumer;
-import java.util.List;
-import net.minecraft.client.renderer.block.BlockRenderDispatcher;
-import net.minecraft.client.renderer.block.model.BlockModelPart;
+import net.minecraft.client.renderer.block.BlockQuadOutput;
+import net.minecraft.client.renderer.block.FluidRenderer;
+import net.minecraft.client.renderer.block.ModelBlockRenderer;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.renderer.chunk.SectionCompiler;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,22 +21,26 @@ public abstract class SectionCompilerMixin {
 		method = "compile",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/block/BlockRenderDispatcher;renderLiquid(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/BlockAndTintGetter;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/material/FluidState;)V"
+			target = "Lnet/minecraft/client/renderer/block/ModelBlockRenderer;tesselateBlock(Lnet/minecraft/client/renderer/block/BlockQuadOutput;FFFLnet/minecraft/client/renderer/block/BlockAndTintGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/client/renderer/block/dispatch/BlockStateModel;J)V"
 		)
 	)
-	private void bloom$markSelectedFluid(
-		BlockRenderDispatcher dispatcher,
-		BlockPos blockPos,
+	private void bloom$markSelectedBlock(
+		ModelBlockRenderer renderer,
+		BlockQuadOutput output,
+		float x,
+		float y,
+		float z,
 		BlockAndTintGetter level,
-		VertexConsumer vertexConsumer,
+		BlockPos blockPos,
 		BlockState blockState,
-		FluidState fluidState
+		BlockStateModel model,
+		long seed
 	) {
-		double previous = BloomSelectionState.pushFluidStrength(BloomSelection.getFluidSourceStrength(fluidState));
+		double previous = BloomSelectionState.pushBlockStrength(BloomSelection.getBlockSourceStrength(blockState));
 		try {
-			dispatcher.renderLiquid(blockPos, level, vertexConsumer, blockState, fluidState);
+			renderer.tesselateBlock(output, x, y, z, level, blockPos, blockState, model, seed);
 		} finally {
-			BloomSelectionState.popFluidStrength(previous);
+			BloomSelectionState.popBlockStrength(previous);
 		}
 	}
 
@@ -45,24 +48,22 @@ public abstract class SectionCompilerMixin {
 		method = "compile",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/block/BlockRenderDispatcher;renderBatched(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/BlockAndTintGetter;Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;ZLjava/util/List;)V"
+			target = "Lnet/minecraft/client/renderer/block/FluidRenderer;tesselate(Lnet/minecraft/client/renderer/block/BlockAndTintGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/client/renderer/block/FluidRenderer$Output;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/material/FluidState;)V"
 		)
 	)
-	private void bloom$markSelectedBlock(
-		BlockRenderDispatcher dispatcher,
-		BlockState blockState,
-		BlockPos blockPos,
+	private void bloom$markSelectedFluid(
+		FluidRenderer renderer,
 		BlockAndTintGetter level,
-		PoseStack poseStack,
-		VertexConsumer vertexConsumer,
-		boolean checkSides,
-		List<BlockModelPart> parts
+		BlockPos blockPos,
+		FluidRenderer.Output output,
+		BlockState blockState,
+		FluidState fluidState
 	) {
-		double previousStrength = BloomSelectionState.pushBlockStrength(BloomSelection.getBlockSourceStrength(blockState));
+		double previous = BloomSelectionState.pushFluidStrength(BloomSelection.getFluidSourceStrength(fluidState));
 		try {
-			dispatcher.renderBatched(blockState, blockPos, level, poseStack, vertexConsumer, checkSides, parts);
+			renderer.tesselate(level, blockPos, output, blockState, fluidState);
 		} finally {
-			BloomSelectionState.popBlockStrength(previousStrength);
+			BloomSelectionState.popFluidStrength(previous);
 		}
 	}
 }

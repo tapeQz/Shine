@@ -5,13 +5,13 @@ import com.bloom.client.compat.IrisCompat;
 import com.bloom.client.config.BloomConfig;
 import com.bloom.mixin.client.accessor.PostChainAccessor;
 import com.bloom.mixin.client.accessor.PostPassAccessor;
-import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.buffers.Std140Builder;
 import com.mojang.blaze3d.framegraph.FrameGraphBuilder;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import com.mojang.blaze3d.resource.ResourceHandle;
-import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
@@ -20,10 +20,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
-import net.fabricmc.fabric.api.client.rendering.v1.world.WorldTerrainRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderPassRenderContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.CachedOrthoProjectionMatrixBuffer;
+import net.minecraft.client.renderer.Projection;
+import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import net.minecraft.client.renderer.LevelTargetBundle;
 import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.renderer.PostChainConfig;
@@ -39,11 +40,13 @@ public final class BloomPostProcessor {
 	private static final Identifier SCREEN_QUAD_SHADER_ID = Identifier.withDefaultNamespace("core/screenquad");
 	private static final Identifier RUNTIME_CHAIN_ID = Identifier.fromNamespaceAndPath(BloomMod.MOD_ID, "runtime_bloom");
 	private static final Set<Identifier> EXTERNAL_TARGETS = Set.of(LevelTargetBundle.MAIN_TARGET_ID, BloomSourceRenderer.SOURCE_TARGET_ID);
-	private static final CachedOrthoProjectionMatrixBuffer PROJECTION_BUFFER = new CachedOrthoProjectionMatrixBuffer("shine_runtime_post", 0.1F, 1000.0F, false);
+	private static final Projection PROJECTION = new Projection();
+	private static final ProjectionMatrixBuffer PROJECTION_BUFFER = new ProjectionMatrixBuffer("shine_runtime_post");
 	private static final int MAX_ACTIVE_LEVELS = BloomConfig.MAX_BLUR_PASSES + 3;
 	private static final int DYNAMIC_UNIFORM_USAGE = GpuBuffer.USAGE_UNIFORM | GpuBuffer.USAGE_MAP_WRITE;
 	private static final float UNIFORM_EPSILON = 1.0E-5F;
 	private static final float DEFAULT_NEAR_PLANE = 0.05F;
+	private static final float DEFAULT_FAR_PLANE = 1024.0F;
 	private static final float DISTANCE_FADE_RANGE = 2.0F;
 	private static final float SOURCE_STRENGTH_SCALE = 5.0F;
 	private static final float FIRST_EXTRA_LEVEL_RADIUS = 100.0F;
@@ -92,7 +95,7 @@ public final class BloomPostProcessor {
 		BloomSourceRenderer.reset();
 	}
 
-	public static void prepareSourceIfEnabled(WorldTerrainRenderContext context) {
+	public static void prepareSourceIfEnabled(LevelRenderPassRenderContext context) {
 		BloomConfig.Data config = BloomConfig.get();
 		if (!config.enabled || shouldSkipForIrisCompatibility()) {
 			return;
@@ -106,7 +109,7 @@ public final class BloomPostProcessor {
 		BloomSourceRenderer.prepareSource(context);
 	}
 
-	public static void renderIfEnabled(WorldRenderContext context) {
+	public static void renderIfEnabled(LevelRenderPassRenderContext context) {
 		BloomConfig.Data config = BloomConfig.get();
 		if (!config.enabled || shouldSkipForIrisCompatibility()) {
 			return;
@@ -122,7 +125,7 @@ public final class BloomPostProcessor {
 			return;
 		}
 
-		RenderTarget mainTarget = minecraft.getMainRenderTarget();
+		RenderTarget mainTarget = minecraft.gameRenderer.mainRenderTarget();
 		int baseLevels = getBaseLevels(config.blurPassCount);
 		int activeLevels = getActiveLevels(config.blurPassCount, config.radius);
 		PostChain chain = ensureRuntimeChain(mainTarget.width, mainTarget.height, activeLevels);
@@ -174,6 +177,7 @@ public final class BloomPostProcessor {
 				minecraft.getTextureManager(),
 				EXTERNAL_TARGETS,
 				RUNTIME_CHAIN_ID.withSuffix("_" + activeLevels),
+				PROJECTION,
 				PROJECTION_BUFFER
 			);
 			runtimeChainWidth = mainWidth;
@@ -285,7 +289,7 @@ public final class BloomPostProcessor {
 		}
 
 		Minecraft minecraft = Minecraft.getInstance();
-		float farPlane = minecraft.gameRenderer.getDepthFar();
+		float farPlane = DEFAULT_FAR_PLANE;
 		float nearPlane = DEFAULT_NEAR_PLANE;
 		float threshold = (float) config.threshold;
 		float highlightClamp = (float) config.highlightClamp;
@@ -440,8 +444,7 @@ public final class BloomPostProcessor {
 			return;
 		}
 
-		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
-		try (GpuBuffer.MappedView mappedView = encoder.mapBuffer(writableBuffer, false, true)) {
+		try (GpuBufferSlice.MappedView mappedView = writableBuffer.map(false, true)) {
 			ByteBuffer data = mappedView.data();
 			data.clear();
 			Std140Builder builder = Std140Builder.intoBuffer(data);

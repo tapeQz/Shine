@@ -25,11 +25,11 @@
 		"shine.mixins.json"
 	],
 	"depends": {
-		"fabricloader": ">=0.18.4",
-		"minecraft": "~1.21.11",
-		"java": ">=21",
-		"fabric-api": ">=0.140.0+1.21.11",
-		"yet_another_config_lib_v3": ">=3.8.1+1.21.11-fabric"
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4.1",
+		"java": ">=25",
+		"fabric-api": ">=0.170.1+26.4.1",
+		"yet_another_config_lib_v3": ">=3.9.12+26.4-fabric"
 	},
 	"suggests": {
 		"modmenu": "*"
