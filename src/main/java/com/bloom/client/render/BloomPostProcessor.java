@@ -95,7 +95,7 @@ public final class BloomPostProcessor {
 		BloomSourceRenderer.reset();
 	}
 
-	public static void prepareSourceIfEnabled(LevelTerrainRenderContext context) {
+	public static void prepareSourceIfEnabled(LevelRenderPassRenderContext context) {
 		BloomConfig.Data config = BloomConfig.get();
 		if (!config.enabled || shouldSkipForIrisCompatibility()) {
 			return;

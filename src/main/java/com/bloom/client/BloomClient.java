@@ -33,6 +33,7 @@ public class BloomClient implements ClientModInitializer {
 		});
 
 		LevelRenderEvents.START_MAIN.register(BloomPostProcessor::prepareSourceIfEnabled);
+		LevelRenderEvents.AFTER_OPAQUE_TERRAIN.register(com.bloom.client.render.BloomSourceRenderer::captureOpaqueTerrain);
 		LevelRenderEvents.END_MAIN.register(BloomPostProcessor::renderIfEnabled);
 	}
 }
